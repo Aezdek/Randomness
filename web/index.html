@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Lock-in</title>
+  <meta name="theme-color" content="#E9ECF0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0E1117" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <nav class="nav" aria-label="Sections">
+    <span class="brand">Lock-in</span>
+    <div class="nav-links">
+      <a href="#today" data-nav="today">Today</a>
+      <a href="#plan" data-nav="plan">Plan</a>
+      <a href="#todo" data-nav="todo">To-do</a>
+      <a href="#topics" data-nav="topics">Topics</a>
+    </div>
+  </nav>
+  <main id="main" class="main" tabindex="-1"></main>
+  <div id="focus" class="focus" role="dialog" aria-modal="true" aria-label="Focus mode" hidden></div>
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

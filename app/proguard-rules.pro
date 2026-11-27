@@ -1,14 +1,11 @@
-# kotlinx.serialization: keep generated serializers for navigation routes and stored models.
--keepclassmembers @kotlinx.serialization.Serializable class ** {
+# kotlinx.serialization: keep generated serializers for the sync and storage models.
+-keepattributes *Annotation*, InnerClasses
+-keepclassmembers class xyz.aezdek.lockin.** {
     *** Companion;
+}
+-keepclasseswithmembers class xyz.aezdek.lockin.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
--keep,includedescriptorclasses class **$$serializer { *; }
-
-# Retrofit interfaces are only reached through reflection.
--keep,allowobfuscation interface xyz.aezdek.aezprint.data.network.AezPrintApi
--keepattributes Signature, InnerClasses, EnclosingMethod, RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations, AnnotationDefault
--dontwarn okhttp3.internal.platform.**
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**

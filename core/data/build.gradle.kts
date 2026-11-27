@@ -3,17 +3,14 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.hilt)
 }
 
 android {
-    namespace = "xyz.aezdek.aezprint.data"
+    namespace = "xyz.aezdek.lockin.data"
     compileSdk = 37
 
     defaultConfig {
-        minSdk = 29
-        consumerProguardFiles("consumer-rules.pro")
+        minSdk = 26
     }
 
     compileOptions {
@@ -33,22 +30,14 @@ kotlin {
 }
 
 dependencies {
-    api(project(":core:domain"))
-
+    api(project(":core:model"))
+    api(libs.kotlinx.coroutines.android)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.work.runtime)
-    implementation(libs.androidx.hilt.work)
-    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
-    implementation(libs.retrofit)
-    implementation(libs.retrofit.kotlinx.serialization)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
-    ksp(libs.androidx.hilt.compiler)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.okhttp.mockwebserver)
-    testImplementation(libs.okhttp.tls)
 }

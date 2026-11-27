@@ -20,15 +20,16 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "AezPrint"
+rootProject.name = "LockIn"
 
 include(
     ":app",
-    ":core:domain",
+    ":core:model",
     ":core:data",
     ":core:designsystem",
-    ":feature:home",
-    ":feature:print",
-    ":feature:jobs",
-    ":feature:settings",
+    ":feature:today",
+    ":feature:plan",
+    ":feature:todo",
+    ":feature:topics",
+    ":feature:sync",
 )

@@ -1,0 +1,21 @@
+export const DAYS = [
+  ["2026-11-28", [["Maths", "Trig: finish remaining content (identities, solving in a range)"], ["Maths", "Trig topical questions, mark with MS"], ["Physics", "Kinematics: SUVAT, displacement/velocity graphs + 10 topicals"]]],
+  ["2026-11-29", [["Maths", "Functions: domain/range, one-one, composite fg(x)"], ["Maths", "Functions: inverse f⁻¹(x), graph transformations"], ["Physics", "Kinematics topicals, mark with MS"]]],
+  ["2026-11-30", [["Maths", "Functions topicals, mark with MS"], ["Maths", "Mixed trig + functions topicals"], ["Physics", "Projectiles: split into horizontal/vertical + topicals"]]],
+  ["2026-12-01", [["Maths", "Past paper 1, timed"], ["Maths", "Mark paper 1, redo every wrong question"], ["Physics", "Projectiles topicals, mark with MS"]]],
+  ["2026-12-02", [["Maths", "Revision: quadratics + coord geometry topicals"], ["Maths", "Revision: circular measure topicals"], ["Physics", "Hooke's law, stress/strain, Young modulus, EPE + topicals"]]],
+  ["2026-12-03", [["Maths", "Past paper 2, timed"], ["Maths", "Mark paper 2, redo wrong questions"], ["Physics", "Forces: density, pressure, upthrust"]]],
+  ["2026-12-04", [["Maths", "Past paper 3, timed"], ["Maths", "Fix your weakest topic from papers 1-3"], ["Physics", "Forces: moments, couples, equilibrium + topicals"]]],
+  ["2026-12-05", [["Maths", "Past paper 4, timed"], ["Maths", "Mark + read through your mistake list (light)"], ["Rest", "Rest, early sleep"]]],
+  ["2026-12-06", [["Exam", "MATHS EXAM"], ["Rest", "Rest"], ["Physics", "Dynamics: redo assessment questions you got wrong"]]],
+  ["2026-12-07", [["Physics", "Dynamics + momentum topicals"], ["Physics", "Work energy power revision + topicals"], ["Physics", "Forces topicals"]]],
+  ["2026-12-08", [["Physics", "Past paper questions on mids topics, timed"], ["Physics", "Mark + redo wrong questions"], ["Physics", "Kinematics + projectiles mixed topicals, early sleep"]]],
+  ["2026-12-09", [["Exam", "PHYSICS EXAM"], ["Rest", "Rest"], ["Stats", "Representation of data: stem-leaf, box plots, histograms, mean/SD"]]],
+  ["2026-12-10", [["Comp Sci", "Databases: ERDs, normalisation 1NF-3NF"], ["Comp Sci", "Databases: SQL (DDL + DML queries)"], ["Stats", "Permutations and combinations"]]],
+  ["2026-12-11", [["Comp Sci", "Networks: LAN/WAN, topologies, client-server vs P2P"], ["Comp Sci", "Networks: IP addressing, DNS, Ethernet, CSMA/CD, cloud + MS Qs"], ["Stats", "Perms and combs topicals"]]],
+  ["2026-12-12", [["Comp Sci", "Processor fundamentals: Von Neumann, registers, FDE cycle, interrupts"], ["Comp Sci", "System software: OS functions, utilities, translators, IDE"], ["Stats", "Probability"]]],
+  ["2026-12-13", [["Comp Sci", "Assembly revision + monitoring and control + ethics and ownership"], ["Comp Sci", "Mixed P1 past paper questions, mark with MS"], ["Stats", "Discrete random variables, binomial, geometric"]]],
+  ["2026-12-14", [["Exam", "COMP SCI EXAM"], ["Stats", "Normal distribution"], ["Stats", "Normal distribution topicals"]]],
+  ["2026-12-15", [["Stats", "Mixed perms + probability topicals"], ["Stats", "Past paper, timed, then mark"], ["Stats", "Fix weak spots, early sleep"]]],
+  ["2026-12-16", [["Exam", "STATS EXAM"]]]
+];

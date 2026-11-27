@@ -3,38 +3,37 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
-    alias(libs.plugins.kotlin.serialization)
-    alias(libs.plugins.ksp)
-    alias(libs.plugins.hilt)
 }
 
-// Release signing comes from CI secrets (or a local keystore.properties) so every build is signed with the
-// same key and installs as an update over the previous one.
-val signingKeystore: String? = System.getenv("AEZPRINT_KEYSTORE_PATH") ?: providers.gradleProperty("aezprint.keystore").orNull
-val signingStorePassword: String? = System.getenv("AEZPRINT_KEYSTORE_PASSWORD") ?: providers.gradleProperty("aezprint.storePassword").orNull
-val signingKeyAlias: String? = System.getenv("AEZPRINT_KEY_ALIAS") ?: providers.gradleProperty("aezprint.keyAlias").orNull
-val signingKeyPassword: String? = System.getenv("AEZPRINT_KEY_PASSWORD") ?: providers.gradleProperty("aezprint.keyPassword").orNull
-val hasReleaseSigning = listOf(signingKeystore, signingStorePassword, signingKeyAlias, signingKeyPassword).all { !it.isNullOrBlank() }
+// Release signing comes from CI secrets or ~/.gradle/gradle.properties, so every build is signed with the
+// same key and installs as an update over the last one.
+fun signing(env: String, prop: String): String? = System.getenv(env) ?: providers.gradleProperty(prop).orNull
+val keystorePath = signing("LOCKIN_KEYSTORE_PATH", "lockin.keystore")
+val keystorePassword = signing("LOCKIN_KEYSTORE_PASSWORD", "lockin.storePassword")
+val keyAliasName = signing("LOCKIN_KEY_ALIAS", "lockin.keyAlias")
+val keyPasswordValue = signing("LOCKIN_KEY_PASSWORD", "lockin.keyPassword")
+val hasReleaseSigning = listOf(keystorePath, keystorePassword, keyAliasName, keyPasswordValue).all { !it.isNullOrBlank() }
+val buildNumber = (System.getenv("GITHUB_RUN_NUMBER") ?: providers.gradleProperty("lockin.buildNumber").orNull ?: "1").toInt()
 
 android {
-    namespace = "xyz.aezdek.aezprint"
+    namespace = "xyz.aezdek.lockin"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "xyz.aezdek.aezprint"
-        minSdk = 29
+        applicationId = "xyz.aezdek.lockin"
+        minSdk = 26
         targetSdk = 36
-        versionCode = (System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInt()
-        versionName = "1.0.${System.getenv("GITHUB_RUN_NUMBER") ?: "0"}"
+        versionCode = 100 + buildNumber
+        versionName = "2.0.$buildNumber"
     }
 
     signingConfigs {
         if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(signingKeystore!!)
-                storePassword = signingStorePassword
-                keyAlias = signingKeyAlias
-                keyPassword = signingKeyPassword
+                storeFile = file(keystorePath!!)
+                storePassword = keystorePassword
+                keyAlias = keyAliasName
+                keyPassword = keyPasswordValue
             }
         }
     }
@@ -58,7 +57,6 @@ android {
 
     buildFeatures {
         compose = true
-        buildConfig = true
     }
 
     testOptions {
@@ -77,32 +75,25 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":core:domain"))
     implementation(project(":core:data"))
     implementation(project(":core:designsystem"))
-    implementation(project(":feature:home"))
-    implementation(project(":feature:print"))
-    implementation(project(":feature:jobs"))
-    implementation(project(":feature:settings"))
+    implementation(project(":feature:today"))
+    implementation(project(":feature:plan"))
+    implementation(project(":feature:todo"))
+    implementation(project(":feature:topics"))
+    implementation(project(":feature:sync"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.process)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.work.runtime)
-    implementation(libs.androidx.hilt.work)
-    implementation(libs.androidx.hilt.viewmodel.compose)
-    implementation(libs.androidx.biometric)
-    implementation(libs.hilt.android)
-    ksp(libs.hilt.compiler)
-    ksp(libs.androidx.hilt.compiler)
 
     testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
+    testImplementation(libs.androidx.work.testing)
     testImplementation(libs.compose.ui.test.junit4)
     debugImplementation(libs.compose.ui.test.manifest)
 }
@@ -112,4 +103,9 @@ tasks.withType<Test>().configureEach {
         events("failed")
         exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
     }
+}
+
+tasks.withType<Test>().configureEach {
+    providers.gradleProperty("screens.dark").orNull?.let { systemProperty("screens.dark", "true") }
+    providers.gradleProperty("robolectric.repoUrl").orNull?.let { systemProperty("robolectric.dependency.repo.url", it) }
 }

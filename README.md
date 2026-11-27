@@ -1,159 +1,168 @@
-# AezPrint
+# Lock-in
 
-Print to the home Samsung ML-2165 from anywhere. AezPrint is an Android app that talks to the print API at
-`https://print.aezdek.xyz` (behind Cloudflare Access). The server does all PDF processing and renders the
-previews, so what you see in the app is what comes out of the printer.
+Study planner for the Dec 2026 mids: the day-by-day plan, a live "now" card with focus mode, to-dos, topic
+tracking (with the full AS 9618 Comp Sci tracker), and reminders ten minutes before every block.
 
-> This lives on the `aezprint` branch of [Aezdek/Randomness](https://github.com/Aezdek/Randomness)
+> This lives on its own branch of [Aezdek/Randomness](https://github.com/Aezdek/Randomness)
 > ("every project that is too small to get a repo gets a branch").
 
-## What it does
+Three parts, one data model:
 
-- **Three ways in**
-  - **AezPrint in the system print dialog.** The Android `PrintService` adds the printer to every app's print dialog, and **More options** opens the full AezPrint option set.
-  - **Share and "Open with"** for PDFs.
-  - **The app itself**, with a file picker and a recent-documents list.
-- **Every Acrobat print option**
-  - Copies and collate.
-  - Pages: all, current, a custom range (`1-3,7,10-12`), odd or even only, reverse order.
-  - Sizing: fit, actual size, shrink oversized, custom scale, and paper chosen by PDF page size.
-  - Multiple pages per sheet: 2, 4, 6, 9 or 16, or a custom grid, with page order and borders.
-  - Booklet: both sides, front only or back only, with left or right binding.
-  - Poster: tile scale, overlap, cut marks and labels.
-  - Orientation, paper size, two-sided printing, and comments and forms.
-  - Print as image with dpi, and toner save. Grayscale is always on, because the printer is mono.
-  - Named presets, with a default.
-- **Live preview**
-  - Re-rendered by the server about 350 ms after you stop changing options.
-  - Page outlines slide to their new places right away while the new render loads.
-  - Pinch or double-tap to zoom, scrub through sheets, and see "Sheet X of Y" and the total paper used.
-  - Tap a page to make it the current page.
-- **Jobs**
-  - WorkManager handles upload, submit and progress tracking. Jobs survive process death and retry on bad connections without printing twice.
-  - A foreground notification shows progress. For manual duplex, a high-priority **flip the stack** notification has a *Continue printing* action.
-  - The progress screen shows a paper-feed animation and an illustrated flip step, with cancel.
-  - History offers one-tap reprint.
-- **Printer status on the home screen:** ready, printing, offline, out of paper or jam.
-- **Security**
-  - The three secrets are stored only as AES-256-GCM ciphertext, under a non-exportable Android Keystore key.
-  - They are never logged and are excluded from backup and device transfer.
-  - Requests go over HTTPS only (no cleartext, and the auth interceptor refuses `http://`).
-  - Optional biometric or screen-lock gate.
+| Part | What it is |
+| --- | --- |
+| `app`, `core/*`, `feature/*` | Native Android app: Kotlin + Jetpack Compose, no WebView |
+| `server/` | Sync server (Go + SQLite), also serves the web app. Runs on the homelab at `study.aezdek.xyz` |
+| `web/` | The original HTML/CSS/JS app, now with the same offline-first sync |
 
-## Project layout
+```mermaid
+flowchart LR
+    subgraph Phone["Android app"]
+        UI[Compose screens] -->|edit| Repo[StudyRepository]
+        Repo -->|atomic write| Doc[(study.json<br/>records + outbox)]
+        Repo -->|queue| WM[WorkManager<br/>SyncWorker]
+        WM --> Engine[SyncEngine]
+        Engine <--> Doc
+    end
+    subgraph Browser["Web app"]
+        Views[views.js] --> Store[store.js] --> LS[(localStorage<br/>records + outbox)]
+        Store --> SyncJs[sync.js]
+    end
+    Engine <-->|POST /api/sync<br/>Bearer token| Server
+    SyncJs <-->|POST /api/sync| Server
+    Server[lockin-server] --> DB[(SQLite<br/>latest version + rev)]
+```
+
+## Offline first, sync later
+
+Every edit is saved on the device before anything touches the network, so the app works the same with no
+connection. Each edit is a new version of one small record (a block tick, a topic status, a to-do, one tracker
+field), stamped with a time and the device's id, and its key goes into an **outbox**.
+
+```mermaid
+sequenceDiagram
+    participant A as Phone (offline)
+    participant S as Server
+    participant B as Browser
+    A->>A: tick block, add to-do (saved + queued)
+    Note over A: no network: WorkManager waits for a connection
+    A->>S: sync {since: 12, changes: [2 records]}
+    S->>S: keep each record only if newer (updatedAt, origin)
+    S-->>A: {rev: 14, changes: [everything after 12]}
+    A->>A: drop acknowledged records from outbox, merge the rest
+    B->>S: sync {since: 9, changes: []}
+    S-->>B: {rev: 14, changes: [...]}
+```
+
+- **Conflicts:** last writer wins per record, decided by `(updatedAt, origin)`, so every device ends up with the
+  same value whatever order changes arrive in. Records are small on purpose: concepts, topicals and notes for a
+  subtopic are separate records, so editing notes on the laptop and ticking concepts on the phone never clash.
+  Deleted to-dos are kept as tombstones so they can't come back.
+- **Clocks:** each device stamps edits later than anything it has seen, and the server clamps stamps more than
+  five minutes in the future, so one wrong clock can't win forever.
+- **Retries are safe:** a request lost halfway is just sent again; the server ignores versions it already has.
+- **When the phone syncs:** two seconds after an edit (as soon as there is a network, even if the app was closed),
+  whenever the app comes to the front, and every 30 minutes in the background. The browser syncs after edits,
+  when the tab regains focus or the network returns, and every minute while open.
+- **Status:** the bottom of Today shows "Synced 3 min ago" or how many changes are waiting; **Sync settings**
+  has the details and a Sync now button.
+
+## The Android app
 
 | Module | Contents |
 | --- | --- |
-| `core:domain` | Pure Kotlin: option models, page-range parser, option validator, job state machine, imposition (sheet layout), repository interfaces |
-| `core:data` | Retrofit/OkHttp client for the v1 API, DTO mapping, Keystore cipher, JSON DataStores, document import, **fake server**, WorkManager job pipeline and notifications |
-| `core:designsystem` | Material 3 theme (dynamic color, light/dark), visual option glyphs, paper-feed and flip illustrations, shared states |
-| `feature:home` | Printer status, active jobs, recent documents, file picker |
-| `feature:print` | Print screen: preview pane, options panel (also reused by the PrintService), view model |
-| `feature:jobs` | Job progress (including the flip step) and history |
-| `feature:settings` | Server address, credentials (paste or QR), connection test, biometric lock, appearance, fake-server debug controls |
-| `app` | Activity, navigation with shared-element transitions and predictive back, deep links, biometric gate, `PrintService` |
+| `core:model` | Pure Kotlin: plan data, schedule logic, 9618 tracker data, the synced document and its merge rules |
+| `core:data` | DataStore storage, Keystore-encrypted sync token, OkHttp sync client, `SyncEngine`, WorkManager, reminders |
+| `core:designsystem` | Colours, Archivo (variable width) + Figtree type, and the web app's components in Compose |
+| `feature:today` | Now card with time left, today's blocks, to-dos, catch-up, exam countdowns, focus mode |
+| `feature:plan` | The whole plan, opening on today |
+| `feature:todo` | To-dos with subject chips |
+| `feature:topics` | Maths/Physics/Stats topics and the AS 9618 tracker |
+| `feature:sync` | Server address, token, status, Sync now |
+| `app` | Activity, bottom pill navigation, splash, notification permission |
+
+Native touches the web wrapper didn't have:
+
+- **Reminders.** An exact alarm ten minutes before each block and exam, re-set after reboot, time change and
+  app update.
+- **Focus mode.** Keeps the screen on and hides the system bars; back leaves.
+- **Sync token at rest.** Stored only as AES-256-GCM ciphertext under a non-exportable Android Keystore key,
+  and kept out of backups. The app talks to the server over HTTPS only.
+- **Size.** The signed release APK is about 2 MB.
+
+### AS 9618 tracker
+
+Comp Sci on the Topics tab is the AS 9618 topic tracker: 12 chapters (Paper 1 and 2), 82 subtopics, each with
+**Concepts** (not started, revising, clear), **Topicals** (not started, in progress, done) and notes, plus the gold
+revision checkpoint after every three subtopics and each chapter's exam weight. The old Comp Sci topic ticks carry
+over as each chapter's starting Concepts status (for example, Hardware and Logic gates "done" become Chapter 3
+"clear", except the monitoring and control subtopic, which was "not started").
 
 ## Building
 
-Requirements: JDK 17 or newer and the Android SDK (compileSdk 37). The Gradle wrapper downloads Gradle 9.8.1.
+Requirements: JDK 17+ and the Android SDK (compileSdk 37). The Gradle wrapper downloads Gradle itself.
 
 ```bash
-./gradlew :core:domain:test testDebugUnitTest   # unit tests + Robolectric UI tests
-./gradlew :app:assembleDebug                    # debug APK (package xyz.aezdek.aezprint.debug)
+./gradlew :core:model:test testDebugUnitTest   # unit, sync and Robolectric UI tests
+./gradlew :app:assembleDebug                   # debug APK (xyz.aezdek.lockin.debug)
 ```
 
-The tests cover:
+`ScreenshotTest` writes every screen to `app/build/screenshots/` (add `-Pscreens.dark` for dark mode).
+`LiveServerTest` runs two simulated phones against a real server when `LOCKIN_E2E_URL` and `LOCKIN_E2E_TOKEN`
+are set.
 
-- **Unit:** page-range parsing, option validation, the job state machine, imposition, API mapping, the auth headers and HTTPS enforcement, QR setup codes, and option side effects.
-- **UI (Robolectric, against the real fake server):**
-  - Every option group updates the preview.
-  - Invalid ranges and 422 rejections show up inline.
-  - Printing runs a job to completion.
-  - A manual-duplex job pauses for the flip and resumes on continue.
-  - Cancel works.
-  - Reprint from history works.
-  - PDFs opened from other apps, shares and notification deep links route to the right screen.
+### Signing
 
-## Signed APKs (GitHub Actions)
+Every release APK is signed with the same key (`lockin-release.jks`, alias `lockin`), so new builds install as
+updates. Keep the `.jks` and its password safe: without them, the next APK can't be installed over the old one.
 
-`.github/workflows/aezprint.yml` runs the tests and builds a release APK on every push to `aezprint`. The APK is
-always signed with **the same release key**, never a random debug key, so new builds install as updates.
-Tagging `aezprint-vX.Y` also publishes a GitHub release with the APK attached.
+- **CI:** `.github/workflows/lockin.yml` tests and builds a signed APK on every push, and attaches it to a GitHub
+  release for tags `lockin-v*`. Store the key once:
+  ```bash
+  scripts/set-signing-secrets.sh lockin-release.jks
+  ```
+  This sets `LOCKIN_KEYSTORE_BASE64`, `LOCKIN_KEYSTORE_PASSWORD`, `LOCKIN_KEY_ALIAS` and `LOCKIN_KEY_PASSWORD`.
+- **Local:** export `LOCKIN_KEYSTORE_PATH`, `LOCKIN_KEYSTORE_PASSWORD`, `LOCKIN_KEY_ALIAS`, `LOCKIN_KEY_PASSWORD`
+  (or set `lockin.keystore`, `lockin.storePassword`, `lockin.keyAlias`, `lockin.keyPassword` in
+  `~/.gradle/gradle.properties`), then `./gradlew :app:assembleRelease`.
 
-One-time setup, on your own machine with a JDK and a logged-in `gh`:
+The earlier Capacitor build was signed with a throwaway debug key, so uninstall it before installing this one.
+
+## Server (homelab)
+
+CI publishes `ghcr.io/aezdek/lockin-server` from the `lock-in` branch. On the homelab:
 
 ```bash
-scripts/create-signing-key.sh            # creates aezprint-release.jks and sets the four secrets
+mkdir -p ~/lockin && cd ~/lockin
+curl -fsSLO https://raw.githubusercontent.com/Aezdek/Randomness/lock-in/server/compose.yaml
+echo "LOCKIN_TOKEN=$(openssl rand -hex 24)" > .env
+mkdir -p data && sudo chown 10001:10001 data
+docker compose up -d
 ```
 
-The script sets these repository secrets:
+It listens on `127.0.0.1:8787`. Point the proxy for `study.aezdek.xyz` at it (`server/Caddyfile.example`, or a
+Cloudflare tunnel `service: http://localhost:8787`). If the hostname is behind Cloudflare Access, add a bypass
+for `/api/*`: the API checks the bearer token itself.
 
-| Secret | Value |
-| --- | --- |
-| `AEZPRINT_KEYSTORE_BASE64` | `base64` of the `.jks` file |
-| `AEZPRINT_KEYSTORE_PASSWORD` | keystore password |
-| `AEZPRINT_KEY_ALIAS` | key alias (`aezprint`) |
-| `AEZPRINT_KEY_PASSWORD` | key password |
+Then put the same token into the app (**Today → Sync settings**) and into the web app at
+`https://study.aezdek.xyz/#sync`.
 
-Keep the `.jks` and its password safe. If you lose them, the next APK can't be installed over the old one.
-Until the secrets exist, the workflow still runs the tests and the release build, then fails with a
-"Signing key missing" error.
+| Env | Default | |
+| --- | --- | --- |
+| `LOCKIN_TOKEN` | (required) | Shared secret, 24+ characters |
+| `LOCKIN_DB` | `/data/lockin.db` | SQLite file; back up `./data` |
+| `LOCKIN_WEB` | `/app/web` | Web app directory, empty to serve the API only |
+| `LOCKIN_ADDR` | `:8080` | Listen address |
 
-For a local signed build, put the same values in `~/.gradle/gradle.properties`
-(`aezprint.keystore`, `aezprint.storePassword`, `aezprint.keyAlias`, `aezprint.keyPassword`), or export the
-`AEZPRINT_*` environment variables (`AEZPRINT_KEYSTORE_PATH` instead of the base64 one).
+### API
 
-## First run: the fake server
+`POST /api/sync` with `Authorization: Bearer <token>`:
 
-The app starts with **Settings → Developer → Use fake print server** switched on, so everything works before the
-real server exists.
+```json
+{ "deviceId": "android-1a2b3c4d", "since": 12,
+  "changes": [{ "kind": "block", "id": "2026-11-28-0", "data": {"done": true},
+                "updatedAt": 1795876543210, "origin": "android-1a2b3c4d", "deleted": false }] }
+```
 
-- **What it imitates.** The fake server implements the same `PrintServer` interface as the HTTP client. It behaves like the ML-2165: mono, 600/1200 dpi, manual duplex.
-- **Previews.** It renders them from the real PDF using the same imposition rules as the app.
-- **Jobs.** They run on a timer, and two-sided jobs pause in `awaiting_flip`.
-- **Debug controls.**
-  - Set the printer state: ready, offline, out of paper, jam (or error). A jam or empty tray pauses running jobs.
-  - Set the network latency and the print speed.
-  - Drop uploads halfway, to exercise the WorkManager retries.
-  - Reject poster options with a 422, to show inline field errors.
-
-## Pointing the app at the real server
-
-1. Open **Settings → Print server** and check that the address is `https://print.aezdek.xyz`. The app accepts only `https://` addresses.
-2. Add the credentials in one of two ways:
-   - **Scan QR.** The payload is either JSON:
-     ```json
-     {"url":"https://print.aezdek.xyz","clientId":"<id>.access","clientSecret":"<secret>","apiKey":"<key>"}
-     ```
-     or a link:
-     `aezprint://setup?url=https%3A%2F%2Fprint.aezdek.xyz&clientId=…&clientSecret=…&apiKey=…`
-   - **Enter manually.** Paste the `CF-Access-Client-Id`, the `CF-Access-Client-Secret` and the API key.
-3. Turn off **Developer → Use fake print server**.
-4. Tap **Test connection**. It calls `GET /v1/printer` and shows the printer name.
-
-To produce a setup QR on the server, for example: `qrencode -t ansiutf8 "$(cat setup.json)"`.
-
-## API contract notes
-
-The app follows the v1 contract in the brief. Where the brief leaves details open, it assumes the following, and
-the server should match:
-
-- **Headers.** Every request sends `CF-Access-Client-Id`, `CF-Access-Client-Secret` and `Authorization: Bearer <key>`. Redirects are not followed, so a 3xx (Cloudflare Access login), 401 or 403 is reported as a credentials problem.
-- **Sheet numbering.** `GET /v1/renders/{renderId}/sheets/{n}.png?width=` is **1-based** and indexes *faces*: front, back, front, back… So it runs `1..sheetCount × sides`, with `sides` from the render response.
-- **`media[]` in `GET /v1/printer`.** Either PWG self-describing names (`iso_a4_210x297mm`, `na_letter_8.5x11in`) or objects `{id, displayName|label, widthMm|widthPt, heightMm|heightPt}`. The selected media's `id` is sent back in `options.media`.
-- **`capabilities.duplex`.** May be a boolean (`true` means manual duplex) or one of `"none"`, `"manual"` or `"automatic"`. `resolutions[]` may hold numbers or strings like `"600dpi"`.
-- **`state`.** Plain IPP states (`idle`, `processing`, `stopped`) plus `stateReasons` (`media-empty-error`, `media-jam-error`, `offline-report`, …), or the friendly names `printing`, `offline`, `out_of_paper` and `jam`.
-- **`expiresAt`.** Epoch seconds, epoch milliseconds, or ISO-8601. When a document has expired (404 or 410), the app uploads it again automatically.
-- **`GET /v1/jobs?limit=`.** May return a bare array or `{ "jobs": [...] }`. Each item carries `jobId` or `id`.
-- **Job progress.** For two-sided jobs, `sheetsCompleted` and `sheetsTotal` count sides printed. The fake server does this, and the app labels it "sides".
-- **Enum wire values in the options object:**
-  - `subset`: `all`, `odd`, `even`
-  - `orientation`: `auto`, `portrait`, `landscape`
-  - `sizing.mode`: `fit`, `actual`, `shrink`, `custom`, `multiple`, `booklet`, `poster`
-  - `multiple.order`: `horizontal`, `horizontalReversed`, `vertical`, `verticalReversed`
-  - `booklet.subset`: `both`, `frontOnly`, `backOnly`
-  - `booklet.binding`: `left`, `right`
-  - `duplex`: `off`, `longEdge`, `shortEdge`
-  - `content`: `document`, `documentAndMarkups`, `documentAndStamps`, `formFieldsOnly`
-- **Page ranges.** `pageRange` is omitted for all pages. For the current page it is that page number; for a custom range, the range with spaces removed.
-- **Errors.** Failures return `{error, message, fields[]}`. On a 422, each entry in `fields[]` is an option path such as `poster.overlapMm` or `sizing.scalePercent`, and the app shows the message next to that control.
+Returns `{ "rev": 14, "changes": [...], "more": false }`: every record changed after `since`. When `more` is true,
+call again with `since = rev`. `kind` is one of `block`, `topic`, `todo`, `cs`. `GET /api/health` returns
+`{"ok": true}`.

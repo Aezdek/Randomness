@@ -10,3 +10,6 @@ captures/
 *.keystore
 keystore.properties
 signing/
+server/lockin-server
+server/data/
+web/node_modules/

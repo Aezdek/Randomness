@@ -6,11 +6,11 @@ plugins {
 }
 
 android {
-    namespace = "xyz.aezdek.aezprint.designsystem"
+    namespace = "xyz.aezdek.lockin.designsystem"
     compileSdk = 37
 
     defaultConfig {
-        minSdk = 29
+        minSdk = 26
     }
 
     compileOptions {
@@ -30,14 +30,12 @@ kotlin {
 }
 
 dependencies {
-    api(project(":core:domain"))
+    api(project(":core:model"))
     api(platform(libs.compose.bom))
     api(libs.compose.ui)
     api(libs.compose.ui.graphics)
     api(libs.compose.foundation)
     api(libs.compose.animation)
     api(libs.compose.material3)
-    api(libs.compose.material.icons)
     api(libs.compose.ui.tooling.preview)
-    debugImplementation(libs.compose.ui.tooling)
 }

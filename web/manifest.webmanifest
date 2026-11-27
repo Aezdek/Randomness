@@ -1,0 +1,11 @@
+{
+  "name": "Lock-in",
+  "short_name": "Lock-in",
+  "start_url": "./#today",
+  "display": "standalone",
+  "background_color": "#E9ECF0",
+  "theme_color": "#E9ECF0",
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
