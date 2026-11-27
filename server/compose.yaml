@@ -1,13 +1,12 @@
-# On the homelab:  cp .env.example .env  (set LOCKIN_TOKEN), then  docker compose up -d
+# On the homelab, from this folder:  docker compose up -d --build
 services:
   lockin:
-    image: ghcr.io/aezdek/lockin-server:latest
-    # Or build locally from a checkout of this branch:
-    # build: { context: .., dockerfile: server/Dockerfile }
+    build: { context: .., dockerfile: server/Dockerfile }
+    image: lockin-server
     restart: unless-stopped
     environment:
       LOCKIN_TOKEN: ${LOCKIN_TOKEN:?set LOCKIN_TOKEN in .env}
     volumes:
       - ./data:/data
     ports:
-      - "127.0.0.1:8787:8080"   # put your reverse proxy / Cloudflare tunnel in front of this
+      - "127.0.0.1:8787:8080"   # point study.aezdek.xyz (Caddy / Cloudflare tunnel) here
