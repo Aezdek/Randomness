@@ -18,6 +18,7 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -158,6 +159,12 @@
             android:name=".service.ConnectionService"
             android:exported="false"
             android:foregroundServiceType="remoteMessaging" />
+
+        <!-- Uploads in progress (photos, videos, posts): keeps them going when you leave the screen or the app. -->
+        <service
+            android:name=".uploads.UploadService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name=".calls.CallService"

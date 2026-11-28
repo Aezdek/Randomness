@@ -50,6 +50,11 @@ class Notifier(private val context: Context) {
                 description = "A new version of Hush from your server"
                 setShowBadge(false)
             },
+            NotificationChannel(UPLOADS, "Sending", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Photos, videos and posts on their way"
+                setShowBadge(false)
+                setSound(null, null)
+            },
             NotificationChannel(SECURITY, "Security alerts", NotificationManager.IMPORTANCE_HIGH).apply {
                 description = "New sign-ins to your account, and anything that looks wrong with your server"
             },
@@ -208,6 +213,19 @@ class Notifier(private val context: Context) {
         post(ID_UPDATE, update("Hush $version is ready", "Tap, then allow Hush to install updates.", tap))
     }
 
+    /** The update didn't install, and why (Android blocked it, another signing key, no space…). */
+    fun updateFailed(version: String, why: String) {
+        val notification = NotificationCompat.Builder(context, UPDATES)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Hush ${version.ifBlank { "update" }} didn't install")
+            .setContentText(why)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(why))
+            .setAutoCancel(true)
+            .setContentIntent(openIntent("settings:updates", ID_UPDATE))
+            .build()
+        post(ID_UPDATE, notification)
+    }
+
     fun updated(version: String) {
         post(ID_UPDATE, update("Hush updated to $version", "Tap to open Hush.", openIntent("home", ID_UPDATE)))
     }
@@ -269,6 +287,7 @@ class Notifier(private val context: Context) {
         const val CONNECTION = "connection"
         const val UPDATES = "updates"
         const val SECURITY = "security"
+        const val UPLOADS = "uploads"
         /** Channels whose notifications are made disguised where they are built: calls and the connection. */
         private val UNDISGUISED = setOf(CALLS, ONGOING_CALL, CONNECTION)
         const val ID_CONNECTION = 1
@@ -280,5 +299,6 @@ class Notifier(private val context: Context) {
         const val ID_SECURITY_SIGN_IN = 7
         const val ID_ADMIN_ALERT = 8
         const val ID_SECURITY_SIGNED_OUT = 9
+        const val ID_UPLOAD = 10
     }
 }

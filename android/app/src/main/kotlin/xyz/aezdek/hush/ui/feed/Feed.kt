@@ -141,7 +141,11 @@ fun Home() {
                 if (newActivity > 0) Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 10.dp).size(8.dp).background(Color(0xFFFF3040), CircleShape))
             }
             Box {
-                IconAction(Icons.Outlined.ChatBubbleOutline, "Messages", { nav.go(Screen.Inbox) })
+                // Slides the chats in from the right, as the swipe does.
+                val pager = xyz.aezdek.hush.ui.shell.LocalHomePager.current
+                IconAction(Icons.Outlined.ChatBubbleOutline, "Messages", {
+                    if (pager != null) scope.launch { pager.animateScrollToPage(1) } else nav.go(Screen.Inbox)
+                })
                 Badge(unreadChats, Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 2.dp))
             }
         }
@@ -157,6 +161,8 @@ fun Home() {
             modifier = Modifier.weight(1f),
         ) {
             LazyColumn(Modifier.fillMaxSize(), state = rememberLazyListState()) {
+                // Posts, reels and stories going up, as on Instagram: "Sharing your post…", then "Shared".
+                item(key = "posting") { xyz.aezdek.hush.uploads.PostingBars() }
                 item { StoriesTray(index, state) }
                 item { Hairline() }
                 item { OnThisDay(index, state) }

@@ -205,8 +205,10 @@ object AutoUpdater {
 
     private suspend fun download(context: Context, version: AppVersion): File = withContext(Dispatchers.IO) {
         val dir = File(context.cacheDir, "updates").apply { mkdirs() }
-        dir.listFiles()?.forEach { it.delete() }
+        dir.listFiles()?.filter { it.name != "hush-${version.versionCode}.apk" }?.forEach { it.delete() }
         val file = File(dir, "hush-${version.versionCode}.apk")
+        // Already downloaded before Android stopped Hush (it often does in the background)? Use it if it is intact.
+        if (file.isFile && file.length() == version.size && sha256Of(file).equals(version.sha256, ignoreCase = true)) return@withContext file
         _state.value = State.Downloading(version, 0f)
         // The build number in the URL keeps a cache between here and the server from handing back an older APK.
         val url = Graph.serverUrl + version.url + (if ('?' in version.url) "&" else "?") + "v=${version.versionCode}"
@@ -234,6 +236,35 @@ object AutoUpdater {
             }
         }
         file
+    }
+
+    private fun sha256Of(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    /** Why Android didn't install the update, in words that say what to do about it. */
+    fun explain(status: Int, message: String?): String {
+        val detail = message.orEmpty()
+        return when {
+            status == PackageInstaller.STATUS_FAILURE_BLOCKED ->
+                "Android blocked the update. On a Samsung phone, Auto Blocker does this: Settings, Security and privacy, Auto Blocker, turn it off, then tap Update."
+            detail.contains("signature", ignoreCase = true) || status == PackageInstaller.STATUS_FAILURE_CONFLICT ->
+                "This update is signed with a different key from the Hush on this phone, so Android won't put it over it. Install Hush once from your " +
+                    "server's download page (uninstall this one first); updates go through by themselves after that."
+            status == PackageInstaller.STATUS_FAILURE_STORAGE -> "There isn't enough space on this phone for the update."
+            status == PackageInstaller.STATUS_FAILURE_INVALID -> "The downloaded update was damaged. Hush will download it again."
+            status == PackageInstaller.STATUS_FAILURE_INCOMPATIBLE -> "Android says this update doesn't fit this phone${if (detail.isNotBlank()) ": $detail" else "."}"
+            else -> "The update didn't install${if (detail.isNotBlank()) ": $detail" else "."}"
+        }
     }
 
     private fun install(context: Context, version: AppVersion, apk: File) {
@@ -298,7 +329,11 @@ object AutoUpdater {
             else -> {
                 val message = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                 Log.w(TAG, "Install status $status: $message")
-                _state.value = State.Failed("The update didn't install${message?.let { ": $it" } ?: ""}.")
+                val why = explain(status, message)
+                if (status == PackageInstaller.STATUS_FAILURE_INVALID) clearDownloads(context)
+                _state.value = State.Failed(why)
+                // Not something to find only by opening Settings: say it where it will be seen.
+                if (Graph.visible.value) Graph.toast(why) else Graph.notifier.updateFailed(version, why)
             }
         }
     }

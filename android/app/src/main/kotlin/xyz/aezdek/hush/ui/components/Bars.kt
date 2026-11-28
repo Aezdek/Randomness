@@ -45,12 +45,14 @@ fun TopBar(
     back: Boolean = true,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
+    /** What the back arrow does, when it isn't going back a screen (the inbox beside the feed slides back to it). */
+    onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val nav = LocalNav.current
     Column(modifier.fillMaxWidth().background(Aez.colors.glass).statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (back) IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", { nav.back() })
+            if (back) IconAction(Icons.AutoMirrored.Outlined.ArrowBack, "Back", { if (onBack != null) onBack() else nav.back() })
             else Spacer(Modifier.width(12.dp))
             if (leading != null) {
                 leading()

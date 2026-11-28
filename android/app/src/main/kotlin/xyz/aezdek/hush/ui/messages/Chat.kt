@@ -113,6 +113,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import xyz.aezdek.hush.Graph
+import xyz.aezdek.hush.uploads.ChatUploadRow
+import xyz.aezdek.hush.uploads.Uploads
 import xyz.aezdek.hush.client.AppState
 import xyz.aezdek.hush.client.ChatCustom
 import xyz.aezdek.hush.client.sendNudge
@@ -188,7 +190,6 @@ fun Chat(threadId: String, focus: String? = null) {
     var extras by remember { mutableStateOf(false) }
     var extra by remember { mutableStateOf<ChatExtra?>(null) }
     var gallery by remember(threadId) { mutableStateOf(true) }
-    var sending by remember { mutableStateOf<String?>(null) }
     val pending = remember(threadId) { mutableStateListOf<PendingText>() }
     var once by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -250,24 +251,34 @@ fun Chat(threadId: String, focus: String? = null) {
         if (uris.isEmpty()) return@rememberLauncherForActivityResult
         val viewOnce = once
         once = false
-        scope.launch {
-            sending = "Encrypting…"
-            Graph.attempt {
-                val refs = uris.mapIndexed { i, uri ->
-                    sending = "Sending ${i + 1} of ${uris.size}…"
-                    val prepared = if (MediaPrep.isVideo(context, uri)) MediaPrep.prepareVideo(context, uri, MediaKind.MESSAGE)
-                    else MediaPrep.prepareImage(context, uri, MediaKind.MESSAGE)
-                    Graph.client.media.upload(prepared)
+        val audience = if (viewOnce) Audience.ONCE else if (vanish) Audience.VANISH else Audience.THREAD
+        val videos = uris.count { MediaPrep.isVideo(context, it) }
+        val title = when {
+            uris.size > 1 -> "${uris.size} photos and videos"
+            videos == 1 -> "Video"
+            else -> "Photo"
+        }
+        // The app's own upload, not this screen's: leaving the chat or the app doesn't stop it (see Uploads).
+        Uploads.start(context, Uploads.Kind.MESSAGE, title, uris.first(), threadId) {
+            val n = uris.size
+            val refs = uris.mapIndexed { i, uri ->
+                val base = i.toFloat() / n
+                val prepared = if (MediaPrep.isVideo(context, uri)) {
+                    step("Optimising", base)
+                    MediaPrep.prepareVideo(context, uri, MediaKind.MESSAGE) { f -> step("Optimising", base + f * 0.5f / n) }
+                } else {
+                    step("Preparing", base)
+                    MediaPrep.prepareImage(context, uri, MediaKind.MESSAGE)
                 }
-                Graph.client.composer.sendMessage(threadId, MessagePayload(MessageType.MEDIA, media = refs),
-                    audience = if (viewOnce) Audience.ONCE else if (vanish) Audience.VANISH else Audience.THREAD)
+                Graph.client.media.upload(prepared) { f -> step("Sending", base + (0.5f + 0.5f * f) / n) }
             }
-            sending = null
+            step("Sending", 1f)
+            Graph.client.composer.sendMessage(threadId, MessagePayload(MessageType.MEDIA, media = refs), audience = audience)
         }
     }
 
     val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) scope.launch { sendPickedFile(context, threadId, uri) { sending = it } }
+        if (uri != null) sendFileInBackground(context, threadId, uri)
     }
     var lastNudge by remember(threadId) { mutableLongStateOf(0L) }
 
@@ -409,12 +420,17 @@ fun Chat(threadId: String, focus: String? = null) {
         } else
         Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(Modifier.fillMaxSize().clipToBounds(), state = listState, reverseLayout = true) {
-            sending?.let { label -> item(key = "uploading") { UploadingRow(label, accent) } }
+            // What's on its way to this chat, newest at the bottom; it keeps going if you leave.
+            items(Uploads.active.filter { it.threadId == threadId }.reversed(), key = { "upload-" + it.id }) { upload ->
+                Box(Modifier.animateItem()) { ChatUploadRow(upload, onRetry = { Uploads.retry(context, upload) }, onDismiss = { Uploads.dismiss(upload) }) }
+            }
             items(pending.reversed(), key = { it.id }) { item ->
-                PendingBubble(item, themeBrush, Color(theme.mineText)) { deliver(item) }
+                Box(Modifier.animateItem()) { PendingBubble(item, themeBrush, Color(theme.mineText)) { deliver(item) } }
             }
             if (typing.isNotEmpty()) item { TypingBubble(typing.first(), index, state) }
             itemsIndexed(reversed, key = { _, m -> m.id }) { reversedIndex, message ->
+                // Slides and fades into place when it arrives, rather than popping in.
+                Box(Modifier.animateItem()) {
                 val i = messages.lastIndex - reversedIndex
                 val prev = messages.getOrNull(i - 1)
                 val next = messages.getOrNull(i + 1)
@@ -441,6 +457,7 @@ fun Chat(threadId: String, focus: String? = null) {
                     if (message === lastMine && theirRead >= message.dto.receivedAt) {
                         Text("Seen", fontSize = 11.sp, color = Aez.colors.text3, textAlign = TextAlign.End, modifier = Modifier.fillMaxWidth().padding(end = 16.dp, top = 2.dp))
                     }
+                }
                 }
             }
             if (messages.isEmpty()) item { ChatIntro(others.firstOrNull(), title, index, state) }
@@ -490,14 +507,10 @@ fun Chat(threadId: String, focus: String? = null) {
             onHeart = { send(MessagePayload(MessageType.HEART, text = custom.quickReaction.takeIf { it != ChatCustom.DEFAULT_REACTION })) },
             onPoll = { extras = true },
             onVoice = { media ->
-                scope.launch {
-                    sending = "Sending voice message…"
-                    Graph.attempt {
-                        val ref = Graph.client.media.upload(media)
-                        Graph.client.composer.sendMessage(threadId, MessagePayload(MessageType.VOICE, media = listOf(ref)),
-                            audience = if (vanish) Audience.VANISH else Audience.THREAD)
-                    }
-                    sending = null
+                val audience = if (vanish) Audience.VANISH else Audience.THREAD
+                Uploads.start(context, Uploads.Kind.MESSAGE, "Voice message", null, threadId) {
+                    val ref = Graph.client.media.upload(media) { f -> step("Sending", f * 0.95f) }
+                    Graph.client.composer.sendMessage(threadId, MessagePayload(MessageType.VOICE, media = listOf(ref)), audience = audience)
                 }
             },
         )

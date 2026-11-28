@@ -81,19 +81,3 @@ fun PendingBubble(item: PendingText, brush: Brush, textColor: Color, onRetry: ()
         }
     }
 }
-
-/** A photo, video or voice note on its way: the paper plane, and how far along it is. */
-@Composable
-fun UploadingRow(label: String, accent: Color) {
-    Row(
-        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.Bottom,
-    ) {
-        Column(Modifier.padding(bottom = 10.dp)) { SendStatus(false) }
-        Spacer(Modifier.width(6.dp))
-        Column(Modifier.width(220.dp).clip(RoundedCornerShape(16.dp)).background(Aez.colors.elev2).padding(12.dp)) {
-            Text(label, fontSize = 13.sp, color = Aez.colors.text2)
-            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 6.dp), color = accent, trackColor = Aez.colors.elev3)
-        }
-    }
-}

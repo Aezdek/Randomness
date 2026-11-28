@@ -86,6 +86,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xyz.aezdek.hush.Graph
+import xyz.aezdek.hush.uploads.Uploads
 import xyz.aezdek.hush.client.Composer
 import xyz.aezdek.hush.media.Filters
 import xyz.aezdek.hush.media.ImageEdit
@@ -118,23 +119,6 @@ import xyz.aezdek.hush.ui.stories.TextStory
 import xyz.aezdek.hush.ui.stories.storyFont
 import xyz.aezdek.hush.ui.theme.Aez
 import xyz.aezdek.hush.ui.theme.Brand
-
-/** Progress while transcoding, encrypting and uploading: nothing leaves the phone unencrypted. */
-@Composable
-private fun Sharing(label: String, value: Float) {
-    Box(Modifier.fillMaxSize().background(Aez.colors.bg.copy(alpha = 0.92f)), contentAlignment = Alignment.Center) {
-        Column(Modifier.padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(72.dp).clip(CircleShape).background(Brand.gradient), contentAlignment = Alignment.Center) {
-                Text("🔒", fontSize = 30.sp)
-            }
-            Spacer(Modifier.height(18.dp))
-            Text(label, style = MaterialTheme.typography.titleMedium)
-            Spacer(Modifier.height(14.dp))
-            LinearProgressIndicator(progress = { value.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)),
-                color = Brand.pink, trackColor = Aez.colors.elev2)
-        }
-    }
-}
 
 private enum class Aspect(val label: String, val ratio: Float?) { ORIGINAL("Original", null), SQUARE("1:1", 1f), PORTRAIT("4:5", 0.8f) }
 
@@ -169,7 +153,6 @@ fun CreatePost() {
     var hideLikes by remember { mutableStateOf(false) }
     var commentsOff by remember { mutableStateOf(false) }
     var tagging by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<Pair<String, Float>?>(null) }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(20)) { uris ->
         if (uris.isEmpty() && picked.isEmpty()) nav.back()
@@ -178,38 +161,46 @@ fun CreatePost() {
     LaunchedEffect(Unit) { if (picked.isEmpty()) picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)) }
 
     fun share() {
-        scope.launch {
+        // Everything the post needs, taken now: the upload outlives this screen, which closes straight away.
+        val items = picked.toList()
+        val filterIndex = filter
+        val ratio = aspect.ratio
+        val text = caption.trim()
+        val place = location.trim().ifBlank { null }
+        val people = tagged
+        val likesHidden = hideLikes
+        val noComments = commentsOff
+        val payloadOf = { refs: List<MediaRef> -> PostPayload(text, refs, place, people, likesHidden, noComments) }
+        val title = if (items.size > 1) "${items.size} photos and videos" else if (items.firstOrNull()?.video == true) "Video" else "Photo"
+        Uploads.start(context, Uploads.Kind.POST, title, items.firstOrNull()?.uri) {
             val refs = ArrayList<MediaRef>()
-            val ok = Graph.attempt {
-                picked.forEachIndexed { i, item ->
-                    val n = "${i + 1} of ${picked.size}"
-                    val base = i.toFloat() / picked.size
-                    val span = 1f / picked.size
-                    val prepared = if (item.video) {
-                        progress = "Optimising video $n" to base
-                        MediaPrep.prepareVideo(context, item.uri, MediaKind.POST) { f -> progress = "Optimising video $n" to base + f * span * 0.6f }
-                    } else {
-                        progress = "Preparing photo $n" to base
-                        val f = Filters.all[filter]
-                        withContext(Dispatchers.Default) {
-                            val bitmap = MediaPrep.decode(context, item.uri, MediaKind.POST.imageEdge * 2)
-                            try {
-                                MediaPrep.prepareBitmap(context, bitmap, MediaKind.POST,
-                                    ImageEdit(crop = centerCrop(bitmap.width, bitmap.height, aspect.ratio), filter = f.matrix, vignette = f.vignette))
-                            } finally {
-                                bitmap.recycle()
-                            }
+            items.forEachIndexed { i, item ->
+                val n = if (items.size > 1) " ${i + 1} of ${items.size}" else ""
+                val base = i.toFloat() / items.size
+                val span = 1f / items.size
+                val prepared = if (item.video) {
+                    step("Optimising video$n", base)
+                    MediaPrep.prepareVideo(context, item.uri, MediaKind.POST) { f -> step("Optimising video$n", base + f * span * 0.6f) }
+                } else {
+                    step("Preparing photo$n", base)
+                    val f = Filters.all[filterIndex]
+                    withContext(Dispatchers.Default) {
+                        val bitmap = MediaPrep.decode(context, item.uri, MediaKind.POST.imageEdge * 2)
+                        try {
+                            MediaPrep.prepareBitmap(context, bitmap, MediaKind.POST,
+                                ImageEdit(crop = centerCrop(bitmap.width, bitmap.height, ratio), filter = f.matrix, vignette = f.vignette))
+                        } finally {
+                            bitmap.recycle()
                         }
                     }
-                    progress = "Encrypting and uploading $n" to base + span * 0.6f
-                    refs += Graph.client.media.upload(prepared) { f -> progress = "Encrypting and uploading $n" to base + span * (0.6f + 0.4f * f) }
                 }
-                progress = "Sharing" to 1f
-                Graph.client.composer.createPost(PostPayload(caption.trim(), refs, location.trim().ifBlank { null }, tagged, hideLikes, commentsOff))
+                step("Encrypting and uploading$n", base + span * 0.6f)
+                refs += Graph.client.media.upload(prepared) { f -> step("Encrypting and uploading$n", base + span * (0.6f + 0.4f * f)) }
             }
-            progress = null
-            if (ok != null) nav.replace(Screen.Post(ok.id))
+            step("Sharing", 1f)
+            Graph.client.composer.createPost(payloadOf(refs))
         }
+        nav.root(Screen.Home)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -257,7 +248,6 @@ fun CreatePost() {
                 }
             }
         }
-        progress?.let { (label, value) -> Sharing(label, value) }
     }
     if (tagging) {
         ActionSheet({ tagging = false }) {
@@ -307,7 +297,6 @@ fun CreateReel() {
     var caption by remember { mutableStateOf("") }
     var hideLikes by remember { mutableStateOf(false) }
     var commentsOff by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<Pair<String, Float>?>(null) }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { picked ->
         if (picked == null) {
@@ -327,19 +316,21 @@ fun CreateReel() {
                 val current = uri
                 if (current != null) {
                     Text("Share", color = Aez.colors.link, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.clickable {
-                        scope.launch {
-                            val start = (range.start * duration).toLong()
-                            val end = (range.endInclusive * duration).toLong()
-                            val reel = Graph.attempt {
-                                progress = "Optimising video" to 0f
-                                val prepared = MediaPrep.prepareVideo(context, current, MediaKind.REEL, start..end) { f -> progress = "Optimising video" to f * 0.6f }
-                                progress = "Encrypting and uploading" to 0.6f
-                                val ref = Graph.client.media.upload(prepared) { f -> progress = "Encrypting and uploading" to 0.6f + f * 0.4f }
-                                Graph.client.composer.createReel(ReelPayload(caption.trim(), ref, null, emptyList(), hideLikes, commentsOff))
-                            }
-                            progress = null
-                            if (reel != null) nav.replace(Screen.Reels(reel.id))
+                        val start = (range.start * duration).toLong()
+                        val end = (range.endInclusive * duration).toLong()
+                        val text = caption.trim()
+                        val likesHidden = hideLikes
+                        val noComments = commentsOff
+                        // Uploads in the background (see Uploads); the feed shows how it's going.
+                        Uploads.start(context, Uploads.Kind.REEL, "Reel", current) {
+                            step("Optimising video", 0f)
+                            val prepared = MediaPrep.prepareVideo(context, current, MediaKind.REEL, start..end) { f -> step("Optimising video", f * 0.6f) }
+                            step("Encrypting and uploading", 0.6f)
+                            val ref = Graph.client.media.upload(prepared) { f -> step("Encrypting and uploading", 0.6f + f * 0.4f) }
+                            step("Sharing", 1f)
+                            Graph.client.composer.createReel(ReelPayload(text, ref, null, emptyList(), likesHidden, noComments))
                         }
+                        nav.root(Screen.Home)
                     }.padding(14.dp))
                 }
             })
@@ -362,7 +353,6 @@ fun CreateReel() {
                 ToggleRow(null, "Turn off commenting", commentsOff) { commentsOff = !commentsOff }
             }
         }
-        progress?.let { (label, value) -> Sharing(label, value) }
     }
 }
 
@@ -426,37 +416,40 @@ fun CreateStory() {
     val stickers = remember { mutableStateListOf<Sticker>() }
     var closeFriends by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf<Pair<String, Float>?>(null) }
     val scope = rememberCoroutineScope()
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) media = Picked(uri, MediaPrep.isVideo(context, uri))
     }
 
     fun share() {
-        scope.launch {
-            val story = Graph.attempt {
-                val ref = media?.let { m ->
-                    val prepared = if (m.video) {
-                        progress = "Optimising video" to 0f
-                        MediaPrep.prepareVideo(context, m.uri, MediaKind.STORY) { f -> progress = "Optimising video" to f * 0.6f }
-                    } else {
-                        progress = "Preparing photo" to 0.2f
-                        MediaPrep.prepareImage(context, m.uri, MediaKind.STORY)
-                    }
-                    progress = "Encrypting and uploading" to 0.6f
-                    Graph.client.media.upload(prepared) { f -> progress = "Encrypting and uploading" to 0.6f + f * 0.4f }
+        // Taken now: the upload carries on after this screen closes (see Uploads).
+        val m = media
+        val words = text.trim()
+        val look = StoryText(words, background, STORY_FONTS[font], align)
+        val placed = stickers.toList()
+        val friends = closeFriends
+        Uploads.start(context, Uploads.Kind.STORY, if (m == null) "Text story" else if (m.video) "Video" else "Photo", m?.uri) {
+            val ref = m?.let {
+                val prepared = if (it.video) {
+                    step("Optimising video", 0f)
+                    MediaPrep.prepareVideo(context, it.uri, MediaKind.STORY) { f -> step("Optimising video", f * 0.6f) }
+                } else {
+                    step("Preparing photo", 0.2f)
+                    MediaPrep.prepareImage(context, it.uri, MediaKind.STORY)
                 }
-                val payload = StoryPayload(
-                    media = ref,
-                    text = if (ref == null) StoryText(text.trim(), background, STORY_FONTS[font], align) else null,
-                    stickers = stickers.toList() + if (ref != null && text.isNotBlank()) listOf(Sticker(Composer.newObjectId(), StickerType.TEXT, 0.5f, 0.3f, text = text.trim())) else emptyList(),
-                    durationMs = ref?.durationMs ?: 6_000L,
-                )
-                Graph.client.composer.createStory(payload, closeFriends)
+                step("Encrypting and uploading", 0.6f)
+                Graph.client.media.upload(prepared) { f -> step("Encrypting and uploading", 0.6f + f * 0.4f) }
             }
-            progress = null
-            if (story != null) nav.back()
+            step("Sharing", 1f)
+            val payload = StoryPayload(
+                media = ref,
+                text = if (ref == null) look else null,
+                stickers = placed + if (ref != null && words.isNotBlank()) listOf(Sticker(Composer.newObjectId(), StickerType.TEXT, 0.5f, 0.3f, text = words)) else emptyList(),
+                durationMs = ref?.durationMs ?: 6_000L,
+            )
+            Graph.client.composer.createStory(payload, friends)
         }
+        nav.root(Screen.Home)
     }
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -500,7 +493,6 @@ fun CreateStory() {
                 }
             }
         }
-        progress?.let { (label, value) -> Sharing(label, value) }
     }
     if (adding) StickerPicker(state, index, onAdd = { stickers += it; adding = false }) { adding = false }
 }

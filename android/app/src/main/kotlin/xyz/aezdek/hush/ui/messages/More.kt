@@ -118,18 +118,17 @@ private fun describe(context: Context, uri: Uri): Pair<String?, Long> {
 }
 
 /** Sends the file the person picked. [onProgress] gets a label while it goes, and null when it is done. */
-internal suspend fun sendPickedFile(context: Context, threadId: String, uri: Uri, onProgress: (String?) -> Unit) {
+/** Sends a picked file as the app's own upload: it carries on if you leave the chat (see Uploads). */
+internal fun sendFileInBackground(context: Context, threadId: String, uri: Uri) {
     val (name, size) = describe(context, uri)
     val clean = Files.safeName(name)
-    onProgress("Sending $clean…")
-    Graph.attempt {
+    xyz.aezdek.hush.uploads.Uploads.start(context, xyz.aezdek.hush.uploads.Uploads.Kind.MESSAGE, clean, null, threadId) {
         if (size <= 0) throw xyz.aezdek.hush.client.UserFacingException("That file can't be read")
         withContext(Dispatchers.IO) {
             val input = context.contentResolver.openInputStream(uri) ?: throw xyz.aezdek.hush.client.UserFacingException("That file can't be read")
-            input.use { Graph.client.sendFile(threadId, name, it, size) { p -> onProgress("Sending $clean… ${(p * 100).toInt()}%") } }
+            input.use { Graph.client.sendFile(threadId, name, it, size) { p -> step("Sending", p) } }
         }
     }
-    onProgress(null)
 }
 
 /** Decrypts [file] into the phone's Downloads folder under its cleaned name. Hush never opens it itself. */

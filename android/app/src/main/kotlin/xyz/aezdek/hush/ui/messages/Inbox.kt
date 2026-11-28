@@ -1,5 +1,7 @@
 package xyz.aezdek.hush.ui.messages
 
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -137,7 +139,14 @@ fun Inbox() {
     }
     val hasNotes = index.notesToSelf(state) != null
     Column(Modifier.fillMaxSize()) {
-        TopBar(me.username, actions = { IconAction(Icons.Outlined.Edit, "New message", { nav.go(Screen.NewChat) }) })
+        // Beside the feed (swiped to), the back arrow slides back to it; opened on its own, it goes back a screen.
+        val pager = xyz.aezdek.hush.ui.shell.LocalHomePager.current?.takeIf { nav.current == Screen.Home }
+        val slideBack = rememberCoroutineScope()
+        TopBar(
+            me.username,
+            onBack = pager?.let { p -> { slideBack.launch { p.animateScrollToPage(0) }; Unit } },
+            actions = { IconAction(Icons.Outlined.Edit, "New message", { nav.go(Screen.NewChat) }) },
+        )
         LazyColumn(Modifier.weight(1f)) {
             item {
                 xyz.aezdek.hush.ui.components.AezField(query, { query = it.take(80) }, "Search chats and messages",
@@ -180,7 +189,8 @@ fun Inbox() {
                 }
             }
             items(shownThreads, key = { it.id }) { thread ->
-                ThreadRow(thread, index, state, onLongPress = { menuFor = thread }) { nav.go(Screen.Chat(thread.id)) }
+                // Chats reorder smoothly when a new message moves one to the top.
+                Box(Modifier.animateItem()) { ThreadRow(thread, index, state, onLongPress = { menuFor = thread }) { nav.go(Screen.Chat(thread.id)) } }
             }
             if (found.isNotEmpty()) {
                 item { Text("In messages", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 12.dp, bottom = 6.dp)) }
