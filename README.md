@@ -129,28 +129,27 @@ The earlier Capacitor build was signed with a throwaway debug key, so uninstall 
 
 ## Server (homelab)
 
-CI publishes `ghcr.io/aezdek/lockin-server` from the `lock-in` branch. On the homelab:
+`hl/install.sh` installs it the `/opt/hl` way and is also how you update:
 
 ```bash
-mkdir -p ~/lockin && cd ~/lockin
-curl -fsSLO https://raw.githubusercontent.com/Aezdek/Randomness/lock-in/server/compose.yaml
-echo "LOCKIN_TOKEN=$(openssl rand -hex 24)" > .env
-mkdir -p data && sudo chown 10001:10001 data
-docker compose up -d
+git clone -b claude/quirky-allen-vqwqov https://github.com/Aezdek/Randomness.git /tmp/lockin-src && bash /tmp/lockin-src/hl/install.sh
 ```
 
-It listens on `127.0.0.1:8787`. Point the proxy for `study.aezdek.xyz` at it (`server/Caddyfile.example`, or a
-Cloudflare tunnel `service: http://localhost:8787`). If the hostname is behind Cloudflare Access, add a bypass
-for `/api/*`: the API checks the bearer token itself.
+It creates `/opt/hl/lockin` (`docker-compose.yml`, `.env` with a generated `LOCKIN_TOKEN`, `data/`, `files/`, `src/`),
+binds `127.0.0.1:8475`, picks a free `172.30.x.0/24` subnet, adds the row to `PORTS.md`, adds the
+`study.aezdek.xyz` ingress rule to `/etc/cloudflared/config.yml` (backing it up first), routes DNS through the tunnel,
+and prints the token. After that, update with `bash /opt/hl/lockin/src/hl/install.sh`.
 
-Then put the same token into the app (**Today → Sync settings**) and into the web app at
-`https://study.aezdek.xyz/#sync`.
+- Web app: `https://study.aezdek.xyz` (enter the token once at `/#sync`)
+- Latest APK: `https://study.aezdek.xyz/lock-in.apk` (copied from `dist/lock-in.apk` on each run)
+- Back up `/opt/hl/lockin/data`
 
 | Env | Default | |
 | --- | --- | --- |
 | `LOCKIN_TOKEN` | (required) | Shared secret, 24+ characters |
-| `LOCKIN_DB` | `/data/lockin.db` | SQLite file; back up `./data` |
+| `LOCKIN_DB` | `/data/lockin.db` | SQLite file |
 | `LOCKIN_WEB` | `/app/web` | Web app directory, empty to serve the API only |
+| `LOCKIN_FILES` | `/files` | Folder holding `lock-in.apk` |
 | `LOCKIN_ADDR` | `:8080` | Listen address |
 
 ### API

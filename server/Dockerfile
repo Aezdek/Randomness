@@ -7,7 +7,7 @@ COPY server/*.go ./
 RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /lockin-server .
 
 FROM alpine:3.22
-RUN adduser -D -H -u 10001 lockin && mkdir /data && chown lockin /data
+RUN adduser -D -H -u 10001 lockin && mkdir /data /files && chown lockin /data
 COPY --from=build /lockin-server /usr/local/bin/lockin-server
 COPY web /app/web
 USER lockin

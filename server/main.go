@@ -3,6 +3,7 @@
 //	LOCKIN_TOKEN  shared secret every client sends as "Authorization: Bearer <token>" (required, 24+ chars)
 //	LOCKIN_DB     SQLite file (default /data/lockin.db)
 //	LOCKIN_WEB    directory with the web app, "" to serve only the API (default /app/web)
+//	LOCKIN_FILES  directory holding lock-in.apk, served at /lock-in.apk (default /files)
 //	LOCKIN_ADDR   listen address (default :8080)
 package main
 
@@ -37,7 +38,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              env("LOCKIN_ADDR", ":8080"),
-		Handler:           (&Server{store: store, token: token, now: time.Now}).routes(env("LOCKIN_WEB", "/app/web")),
+		Handler:           (&Server{store: store, token: token, now: time.Now}).routes(env("LOCKIN_WEB", "/app/web"), env("LOCKIN_FILES", "/files")),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

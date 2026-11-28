@@ -3,8 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -20,7 +22,9 @@ func newTestServer(t *testing.T) *httptest.Server {
 	}
 	t.Cleanup(func() { store.Close() })
 	now := func() time.Time { return time.UnixMilli(1_000_000) }
-	ts := httptest.NewServer((&Server{store: store, token: testToken, now: now}).routes(""))
+	files := t.TempDir()
+	_ = os.WriteFile(filepath.Join(files, "lock-in.apk"), []byte("PK-apk"), 0o644)
+	ts := httptest.NewServer((&Server{store: store, token: testToken, now: now}).routes("", files))
 	t.Cleanup(ts.Close)
 	return ts
 }
@@ -104,3 +108,16 @@ func TestClampsFutureTimestampsAndValidates(t *testing.T) {
 }
 
 func jsonNum(i int) string { b, _ := json.Marshal(i); return string(b) }
+
+func TestServesApk(t *testing.T) {
+	ts := newTestServer(t)
+	res, err := http.Get(ts.URL + "/lock-in.apk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || string(body) != "PK-apk" || res.Header.Get("Content-Type") != "application/vnd.android.package-archive" {
+		t.Fatalf("got %d %q %s", res.StatusCode, body, res.Header.Get("Content-Type"))
+	}
+}

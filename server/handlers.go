@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -40,7 +41,7 @@ type Server struct {
 	now   func() time.Time
 }
 
-func (s *Server) routes(webDir string) http.Handler {
+func (s *Server) routes(webDir, filesDir string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
@@ -49,6 +50,15 @@ func (s *Server) routes(webDir string) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not found")
 	})
+	if filesDir != "" {
+		// The latest signed APK, e.g. https://study.aezdek.xyz/lock-in.apk
+		mux.HandleFunc("GET /lock-in.apk", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/vnd.android.package-archive")
+			w.Header().Set("Content-Disposition", `attachment; filename="lock-in.apk"`)
+			w.Header().Set("Cache-Control", "no-cache")
+			http.ServeFile(w, r, filepath.Join(filesDir, "lock-in.apk"))
+		})
+	}
 	if webDir != "" {
 		mux.Handle("/", webHandler(webDir))
 	}
